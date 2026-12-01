@@ -1,7 +1,11 @@
 import { prisma } from '../src/config/prisma';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
+import { createHash } from 'crypto';
 import { tipo_orgao, prioridade } from '@prisma/client';
+
+// Mesmo valor usado pelo frontend web nos botões de "Acesso rápido".
+const DEMO_DEVICE_ID = 'fiscalize-demo-device'
 
 // =============================================================
 // DADOS DE SEED
@@ -592,6 +596,46 @@ async function seed() {
       console.log(`✓ Cidadão de teste criado: cidadao@fiscalize.gov.br`)
     } else {
       console.log(`✓ Cidadão de teste já existe`)
+    }
+
+    // ----------------------------------------------------------
+    // 6.1 Dispositivo confiável para os usuários de demonstração
+    //
+    // O login exige MFA por OTP em dispositivo novo, e os e-mails
+    // @fiscalize.gov.br de demonstração não recebem o código. Registrar
+    // DEMO_DEVICE_ID como dispositivo confiável permite que o frontend
+    // (botões de "Acesso rápido") entre sem OTP.
+    //
+    // ATENÇÃO: quem conhece a senha de demo e este id fixo entra sem MFA.
+    // Em um ambiente real, defina SEED_DEMO_TRUSTED_DEVICE=false.
+    // ----------------------------------------------------------
+    if (process.env.SEED_DEMO_TRUSTED_DEVICE !== 'false') {
+      const demoDeviceHash = createHash('sha256').update(DEMO_DEVICE_ID).digest('hex')
+      const demoEmails = [
+        'gestor@fiscalize.gov.br',
+        'cidadao@fiscalize.gov.br',
+        adminEmail,
+        ...GESTORES_ORGAOS.map((g) => g.email),
+      ]
+      const demoUsers = await prisma.usuario.findMany({
+        where: { email: { in: demoEmails } },
+        select: { id: true },
+      })
+      for (const u of demoUsers) {
+        await prisma.usuario_dispositivo.upsert({
+          where: { usuario_id_device_hash: { usuario_id: u.id, device_hash: demoDeviceHash } },
+          update: { trusted: true },
+          create: {
+            usuario_id: u.id,
+            device_hash: demoDeviceHash,
+            device_name: 'Demo (web)',
+            trusted: true,
+          },
+        })
+      }
+      console.log(`✓ Dispositivo de demonstração confiável para ${demoUsers.length} usuários`)
+    } else {
+      console.log('✓ Dispositivo de demonstração ignorado (SEED_DEMO_TRUSTED_DEVICE=false)')
     }
 
     // ----------------------------------------------------------
