@@ -217,10 +217,12 @@ impedir que os contadores de um teste contaminem outro. Essa configuração é
 exclusiva do ambiente de testes e não deve ser usada para mascarar a topologia
 real em produção.
 
-Esse controle protege a aplicação contra abuso e excesso de requisições, mas
-não substitui WAF, CDN ou proteção anti-DDoS do provedor. Essas camadas externas
-devem ser comprovadas separadamente por configuração, evidência do provedor e
-procedimentos operacionais.
+O responsável pelo serviço confirmou `TRUST_PROXY=1` na produção. A Render
+documenta [proteção DDoS automática via Cloudflare para todos os Web Services,
+inclusive no plano gratuito](https://render.com/docs/ddos-protection). Isso
+complementa o rate limiting da aplicação; não comprova WAF com regras
+customizadas nem garante resistência a qualquer volume de ataque. Não execute
+testes de DDoS contra produção.
 
 ### Headers de segurança (Helmet)
 
@@ -261,6 +263,67 @@ navegador e confirme que o Swagger UI carrega sem erros de CSP no console.
 ---
 
 ## 5. Rodar o servidor
+
+### Executar com Docker Compose
+
+Pré-requisitos: Docker Desktop (macOS/Windows) ou Docker Engine com o plugin
+Docker Compose v2 (Linux). A partir da raiz do repositório, entre em `backend`
+e construa/inicie os serviços:
+
+```bash
+cd backend
+docker compose up --build -d
+```
+
+O Compose inicia a API, o PostgreSQL e o Redis. Na primeira execução, o Docker
+baixa as imagens e constrói a API; o servidor aguarda os serviços de banco e
+cache ficarem saudáveis e aplica as migrações do Prisma automaticamente.
+Confira o estado e teste a API:
+
+```bash
+docker compose ps
+curl http://localhost:3000/health
+```
+
+A documentação interativa fica em <http://localhost:3000/docs>. Para acompanhar
+os logs da API:
+
+```bash
+docker compose logs -f api
+```
+
+Para usar outra porta no computador, defina `API_PORT` ao iniciar, por exemplo:
+
+```bash
+API_PORT=3001 docker compose up --build -d
+```
+
+Os valores de ambiente incluídos no Compose são apenas para desenvolvimento
+local; não os use em produção. Para parar os serviços sem apagar o banco:
+
+```bash
+docker compose down
+```
+
+Os dados do PostgreSQL ficam em um volume Docker e são preservados por esse
+comando. Para apagar também o banco local e recriá-lo na próxima inicialização:
+
+```bash
+docker compose down -v
+```
+
+Esse último comando remove permanentemente os dados armazenados no volume.
+
+Se quiser carregar os usuários e dados de demonstração, execute o seed depois
+que os serviços estiverem saudáveis:
+
+```bash
+docker compose exec api npm run seed
+```
+
+Veja as [credenciais de desenvolvimento](#83-credenciais-criadas-pelo-seed).
+
+### Executar localmente sem Docker
 
 ```bash
 npm run dev     # desenvolvimento, com auto-reload (ts-node-dev)
@@ -503,14 +566,14 @@ O que o Render fornece e o que continua sendo responsabilidade do código:
 | Tema | Render | Código do backend |
 |---|---|---|
 | HTTPS | TLS gerenciado, com renovação automática e redirecionamento | Nada a fazer; `TRUST_PROXY` deve refletir o proxy do Render |
-| DDoS / tráfego | Mitigação na borda da plataforma | Rate limiting por IP (Redis) e Helmet |
+| DDoS / tráfego | [Proteção automática via Cloudflare para todos os Web Services](https://render.com/docs/ddos-protection) | Rate limiting por IP (Redis) e Helmet; sem evidência de WAF customizado |
 | Segredos | Variáveis de ambiente do serviço | Nunca versionar `.env`; só `process.env` |
-| Disponibilidade | Health check em `/health`, reinício automático, rollback de deploy | `GET /health` testa o banco |
+| Disponibilidade | Health check em `/health`, reinício automático, rollback de deploy | `GET /health` testa o banco; monitor externo para comprovar 99,5% mensal ainda não configurado (implementação futura; ver [plano no repositório principal](../docs/Seguran%C3%A7a%20da%20Informa%C3%A7%C3%A3o/Planos%20de%20implementa%C3%A7%C3%A3o/IMPLEMENTACAO-RNF-SEC-15-DISPONIBILIDADE.md)) |
 | Banco | Render Postgres com criptografia em repouso e backups (conforme o plano) | Backups cifrados próprios em `ops/backup/` |
 
 Configure o **Health Check Path** do serviço como `/health`. Fornecedores,
 DPAs e pendências estão em
-`docs/RNF-SEC/FORNECEDORES-E-TERCEIROS.md` no repositório principal.
+`docs/Segurança da Informação/lgpd/FORNECEDORES-E-TERCEIROS.md` no repositório principal.
 
 ### Variáveis
 

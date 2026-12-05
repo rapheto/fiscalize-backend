@@ -1,0 +1,56 @@
+# Created by AI.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+      DATABASE_URL: postgresql://fiscalize:local-only-not-for-production@db:5432/fiscalize?schema=public
+      JWT_SECRET: local-development-only-not-for-production
+      REDIS_URL: redis://redis:6379
+      RATE_LIMIT_REDIS_REQUIRED: "true"
+      ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3001
+      TRUST_PROXY: "0"
+    ports:
+      - "${API_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: fiscalize
+      POSTGRES_USER: fiscalize
+      POSTGRES_PASSWORD: local-only-not-for-production
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:
